@@ -10,6 +10,69 @@ import (
 	"testing"
 )
 
+func TestCompactKeepsCurrentUserMessage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"摘要：之前读过一些日志。"},"finish_reason":"stop"}],"usage":{"prompt_tokens":40,"completion_tokens":10,"total_tokens":50}}`)
+	}))
+	defer srv.Close()
+
+	logFile, err := os.CreateTemp(t.TempDir(), "session-*.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer logFile.Close()
+
+	a := &Agent{
+		cfg:         Config{BaseURL: srv.URL, APIKey: "test", Model: "deepseek-flash"},
+		compactKeep: 2,
+		log:         logFile,
+	}
+	big := strings.Repeat("日志内容", 500)
+	msgs := []Message{
+		{Role: "system", Content: "system"},
+		{Role: "user", Content: "第一轮任务"},
+		{Role: "assistant", Content: "读 1-100"},
+		{Role: "tool", Content: big, Name: "read_file"},
+		{Role: "user", Content: "再读第 2000-2100 行"},
+		{Role: "assistant", Content: "读 2000-2100"},
+		{Role: "tool", Content: big, Name: "read_file"},
+	}
+
+	out, err := a.compact(context.Background(), msgs, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sawCurrent := false
+	for _, m := range out {
+		if m.Role == "user" && m.Content == "再读第 2000-2100 行" {
+			sawCurrent = true
+		}
+	}
+	if !sawCurrent {
+		t.Fatalf("current user message was summarized away: %+v", out)
+	}
+	if out[2].Role != "system" || !strings.Contains(out[2].Content, "摘要：之前读过一些日志。") {
+		t.Fatalf("summary missing or misplaced: %+v", out)
+	}
+}
+
+func TestCompactionCooldown(t *testing.T) {
+	a := &Agent{lastCompactSeq: -1000}
+	if !a.canCompact() {
+		t.Fatal("first compaction must be allowed")
+	}
+	a.stepSeq = 5
+	a.lastCompactSeq = 4
+	if a.canCompact() {
+		t.Fatal("compaction within the cooldown must be skipped")
+	}
+	a.lastCompactSeq = 3
+	if !a.canCompact() {
+		t.Fatal("compaction after the cooldown must be allowed")
+	}
+}
+
 func TestFindTailStart(t *testing.T) {
 	msgs := []Message{
 		{Role: "system"},

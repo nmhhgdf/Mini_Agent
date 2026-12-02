@@ -64,7 +64,9 @@ code .
 ## 代码结构（就两个文件）
 
 - `main.go`
-  - `Run()`：初始化 messages → 循环「请求 → 有 tool_calls 就执行 → 回灌」→ 没有工具就输出并结束
+  - `Run()`：一次性任务，建历史 → `runTurn()`
+  - `runTurn()`：跑一轮「请求 → 有 tool_calls 就执行 → 回灌」，返回更新后的历史
+  - `REPL()`：多轮交互，复用同一份 `msgs`；退出即丢失
   - `complete()`：POST `/chat/completions`，完全 OpenAI 兼容格式
   - `writeLog()`：每一步追加一行 `session.jsonl`
 - `tools.go`
@@ -197,6 +199,33 @@ go run . -yes -task "用 run_command 执行 dir"
 ```
 
 **观察点**：拒绝之后模型会不会重试同一条命令。理想行为是换工具或放弃，而不是反复请求。
+
+## 实验 5：多轮 REPL
+
+```powershell
+go run . -repl
+```
+
+```
+mini-agent REPL：输入任务，exit / quit 退出
+
+you> 读取 go.mod
+assistant: module 是 mini-agent，go 1.26
+
+you> 刚才的 module 名是什么？不要重新读文件
+assistant: mini-agent
+
+you> exit
+```
+
+要点：
+
+- 历史只在**进程内存**里，`exit` 或关掉进程就没了
+- 第二问必须能从历史回答，不重新调 `read_file`
+- `-repl` 可以和 `-stream`、`-compact-at`、`-yes` 组合
+- 出错只丢当前这一轮，不会污染下一轮
+
+**注意**：REPL 和 approval 共用同一个 `stdinReader`，不要另建 `bufio.Reader(os.Stdin)`，否则输入会被吞。
 
 ## 七个练习（按顺序做，每个都对应 DSH 的一个设计）
 

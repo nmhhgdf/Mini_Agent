@@ -10,6 +10,14 @@ import (
 
 const compactionKeepTail = 4
 
+// 两次压缩之间至少隔这么多步，避免压缩后 prompt 仍超阈值、下一步又压一次。
+const compactionCooldownSteps = 2
+
+// canCompact 判断是否已经过了压缩冷却期。
+func (a *Agent) canCompact() bool {
+	return a.stepSeq-a.lastCompactSeq >= compactionCooldownSteps
+}
+
 // findTailStart 从末尾保留 keep 条，并把切点从 tool 消息回退到发起调用的 assistant。
 // 尾部绝不以 tool 开头，否则 assistant(tool_calls) 和它的结果会被拆开。
 func findTailStart(msgs []Message, keep int) int {
@@ -56,6 +64,16 @@ func (a *Agent) compact(ctx context.Context, msgs []Message, step int) ([]Messag
 		keep = compactionKeepTail
 	}
 	start := headEnd + findTailStart(msgs[headEnd:], keep)
+
+	// 当前这一轮的 user 请求必须留在尾部，不能被摘要吃掉。
+	for i := len(msgs) - 1; i >= headEnd; i-- {
+		if msgs[i].Role == "user" {
+			if i < start {
+				start = i
+			}
+			break
+		}
+	}
 	if start <= headEnd || start >= len(msgs) {
 		return msgs, nil
 	}
@@ -94,6 +112,7 @@ func (a *Agent) compact(ctx context.Context, msgs []Message, step int) ([]Messag
 	req := ChatRequest{
 		Model:     a.cfg.Model,
 		MaxTokens: 600,
+		Thinking:  &Thinking{Type: "disabled"},
 		Messages: []Message{
 			{Role: "system", Content: "你是对话摘要器。把下面的对话压缩成 200 字以内的中文摘要，保留：用户目标、已确认的事实、做过的决定、工具执行结果里的关键数据。不要编造没有出现过的信息。"},
 			{Role: "user", Content: truncate(transcript, 16000)},
@@ -136,6 +155,7 @@ func (a *Agent) compact(ctx context.Context, msgs []Message, step int) ([]Messag
 func (a *Agent) writeCompactionLog(step, before, after, summarized int, summary string, usage Usage) {
 	entry := map[string]any{
 		"type":                "compaction",
+		"turn":                a.turn,
 		"step":                step,
 		"before_messages":     before,
 		"after_messages":      after,
