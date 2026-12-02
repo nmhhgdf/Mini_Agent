@@ -145,7 +145,7 @@ func main() {
 
 func (a *Agent) initialMessages(task string) []Message {
 	msgs := []Message{
-		{Role: "system", Content: "你是一个最小可用的编码 Agent。需要事实时先调用工具；工具失败时自己修正；回答用中文，尽量简洁。读文件用 read_file（需要更多行就用 offset/limit 分页），搜索用 grep；除非用户明确要求执行命令，否则不要用 run_command 做文件探索或搜索。"},
+		{Role: "system", Content: "你是一个最小可用的编码 Agent。需要事实时先调用工具；工具失败时自己修正；回答用中文，尽量简洁。读文件用 read_file（需要更多行就用 offset/limit 分页），搜索用 grep；除非用户明确要求执行命令，否则不要用 run_command 做文件探索或搜索。如果一次 read_file 没有返回完整范围，用返回的 next_offset 继续读，读完整段再回答，不要中途停下来询问。"},
 	}
 	if task != "" {
 		msgs = append(msgs, Message{Role: "user", Content: task})
