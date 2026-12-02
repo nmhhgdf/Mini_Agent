@@ -79,6 +79,9 @@ code .
   - `findTailStart()`：选保留尾部，保证不以 `tool` 开头（不拆散工具调用和结果）
   - `compact()`：把较早的消息总结成一条 system 摘要，保留原始任务和最近几条
 - `shell_windows.go` / `shell_other.go`：按平台构造 shell 命令
+- `approve.go`
+  - `askApproval()`：`run_command` 执行前询问 `y/N`；读不到输入按拒绝处理
+  - `-yes` 参数用于自动批准（自动化/测试）
 
 ## 实验 1：上下文爆炸（用 `big-file.txt`）
 
@@ -167,6 +170,33 @@ go run . -compact-at 800 -compact-keep 3 -task "读取 big-file.txt 第 1-100 �
 4. `session.jsonl` 里会多出 `"type":"compaction"` 的行
 
 **注意**：如果历史不够长（消息少于 8 条，或旧消息少于 `-compact-min` 字符），会跳过压缩。这是有意的——小历史摘要不划算。
+
+## 实验 4：工具审批
+
+只拦 `run_command`，`read_file` / `grep` 不需要审批：
+
+```powershell
+go run . -task "用 run_command 执行 dir，然后告诉我当前目录里有哪些文件。"
+```
+
+会看到：
+
+```
+[approval] 即将执行：dir
+允许吗？[y/N]
+```
+
+- 输入 `n` → 工具结果变成 `ERROR: 用户拒绝执行该命令（未运行）...`，模型应该改用 `read_file`/`grep`，或说明需要你手动执行
+- 输入 `y` → 正常执行
+- 直接回车 / 读不到输入 → 按拒绝处理（fail closed）
+
+自动批准（自动化时用）：
+
+```powershell
+go run . -yes -task "用 run_command 执行 dir"
+```
+
+**观察点**：拒绝之后模型会不会重试同一条命令。理想行为是换工具或放弃，而不是反复请求。
 
 ## 七个练习（按顺序做，每个都对应 DSH 的一个设计）
 

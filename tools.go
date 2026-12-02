@@ -63,7 +63,7 @@ func toolDefs() []toolDef {
 	}
 }
 
-func runTool(ctx context.Context, name, argsJSON string) string {
+func runTool(ctx context.Context, name, argsJSON string, approve func(string) bool) string {
 	switch name {
 	case "read_file":
 		var a struct {
@@ -81,6 +81,9 @@ func runTool(ctx context.Context, name, argsJSON string) string {
 		}
 		if err := json.Unmarshal([]byte(argsJSON), &a); err != nil {
 			return "ERROR: 参数不是合法 JSON: " + err.Error()
+		}
+		if approve != nil && !approve(a.Command) {
+			return approvalRefusal
 		}
 		return runCommand(ctx, a.Command)
 	case "grep":

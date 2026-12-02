@@ -70,9 +70,11 @@ type Agent struct {
 	cfg         Config
 	mock        bool
 	stream      bool
+	yes         bool
 	compactAt   int
 	compactMin  int
 	compactKeep int
+	approve     func(string) bool
 	log         *os.File
 	usage       Usage
 }
@@ -87,6 +89,7 @@ func envOr(key, def string) string {
 func main() {
 	mock := flag.Bool("mock", false, "用假模型跑通循环，不调用 API")
 	stream := flag.Bool("stream", false, "使用流式输出（SSE）")
+	yes := flag.Bool("yes", false, "自动批准 run_command（不询问）")
 	compactAt := flag.Int("compact-at", 2500, "prompt_tokens 超过该值时压缩上下文；0 表示关闭")
 	compactMin := flag.Int("compact-min", 1200, "旧消息少于该字符数时跳过压缩（防止摘要比原文还长）")
 	compactKeep := flag.Int("compact-keep", 4, "压缩时保留最近多少条消息（越小越容易触发）")
@@ -111,7 +114,11 @@ func main() {
 	}
 	defer logFile.Close()
 
-	a := &Agent{cfg: cfg, mock: *mock, stream: *stream, compactAt: *compactAt, compactMin: *compactMin, compactKeep: *compactKeep, log: logFile}
+	a := &Agent{
+		cfg: cfg, mock: *mock, stream: *stream, yes: *yes,
+		compactAt: *compactAt, compactMin: *compactMin, compactKeep: *compactKeep,
+		approve: askApproval, log: logFile,
+	}
 	if err := a.Run(context.Background(), *task, *maxSteps); err != nil {
 		fmt.Fprintln(os.Stderr, "\n[agent 失败]", err)
 		os.Exit(1)
@@ -120,6 +127,14 @@ func main() {
 }
 
 func (a *Agent) Run(ctx context.Context, task string, maxSteps int) error {
+	approve := a.approve
+	if a.yes {
+		approve = func(cmd string) bool {
+			fmt.Printf("[approval] -yes：自动允许执行 %s\n", cmd)
+			return true
+		}
+	}
+
 	msgs := []Message{
 		{Role: "system", Content: "你是一个最小可用的编码 Agent。需要事实时先调用工具；工具失败时自己修正；回答用中文，尽量简洁。读文件用 read_file（需要更多行就用 offset/limit 分页），搜索用 grep；不要用 run_command 执行 dir/ls/findstr/Select-String 做探索或搜索。"},
 		{Role: "user", Content: task},
@@ -160,7 +175,7 @@ func (a *Agent) Run(ctx context.Context, task string, maxSteps int) error {
 		var results []Message
 		for _, tc := range msg.ToolCalls {
 			fmt.Printf("→ tool: %s %s\n", tc.Function.Name, tc.Function.Arguments)
-			out := runTool(ctx, tc.Function.Name, tc.Function.Arguments)
+			out := runTool(ctx, tc.Function.Name, tc.Function.Arguments, approve)
 			fmt.Printf("← %s\n", preview(out))
 			results = append(results, Message{
 				Role:       "tool",
