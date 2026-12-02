@@ -136,7 +136,7 @@ func (a *Agent) Run(ctx context.Context, task string, maxSteps int) error {
 	}
 
 	msgs := []Message{
-		{Role: "system", Content: "你是一个最小可用的编码 Agent。需要事实时先调用工具；工具失败时自己修正；回答用中文，尽量简洁。读文件用 read_file（需要更多行就用 offset/limit 分页），搜索用 grep；不要用 run_command 执行 dir/ls/findstr/Select-String 做探索或搜索。"},
+		{Role: "system", Content: "你是一个最小可用的编码 Agent。需要事实时先调用工具；工具失败时自己修正；回答用中文，尽量简洁。读文件用 read_file（需要更多行就用 offset/limit 分页），搜索用 grep；除非用户明确要求执行命令，否则不要用 run_command 做文件探索或搜索。"},
 		{Role: "user", Content: task},
 	}
 
